@@ -7,7 +7,8 @@ import {
   getWeeksWon,
 } from '@/lib/predictions/round-scores'
 import { computeRoundPositions } from '@/lib/predictions/positions'
-import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
+import type { FixtureRow, Profile } from '@/lib/supabase/database.types'
+import { fetchWeeklyScores } from '@/lib/supabase/weekly-scores'
 import { LeaderboardTable, type LeaderboardEntry } from '@/components/leaderboard/leaderboard-table'
 import {
   CumulativeScoreChart,
@@ -22,20 +23,19 @@ const TOP_SCORES_LIMIT = 5
 export default async function LeaderboardPage() {
   const supabase = createClient()
 
-  const [{ data: profilesData }, { data: fixturesData }, { data: predictionsData }] =
+  const [{ data: profilesData }, { data: fixturesData }, weeklyScores] =
     await Promise.all([
       supabase.from('profiles').select('*'),
       supabase.from('fixtures').select('*'),
-      supabase.from('predictions').select('*'),
+      fetchWeeklyScores(supabase),
     ])
 
   const profiles = (profilesData ?? []) as Profile[]
   const fixtures = (fixturesData ?? []) as FixtureRow[]
-  const predictions = (predictionsData ?? []) as PredictionRow[]
 
   const latestRound = getLatestCompletedRound(fixtures)
   const roundNumbers = latestRound === null ? [] : Array.from({ length: latestRound }, (_, i) => i + 1)
-  const roundScores = computeRoundScores(profiles, fixtures, predictions, roundNumbers)
+  const roundScores = computeRoundScores(profiles, weeklyScores, roundNumbers)
 
   // The gameweek on show: the round in progress, or the last one played
   // during the gap before the next kicks off.
@@ -49,14 +49,13 @@ export default async function LeaderboardPage() {
     activeRound !== null && (latestRound === null || activeRound > latestRound)
       ? [
           ...roundScores,
-          ...computeRoundScores(profiles, fixtures, predictions, [activeRound]),
+          ...computeRoundScores(profiles, weeklyScores, [activeRound]),
         ]
       : roundScores
 
   const entries: LeaderboardEntry[] = computeStandings(
     profiles,
-    fixtures,
-    predictions,
+    weeklyScores,
     activeRound
   ).map((entry, index) => ({
     rank: String(index + 1),

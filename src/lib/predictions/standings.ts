@@ -1,6 +1,4 @@
-import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
-import { FINISHED_STATUSES } from './gameweek'
-import { calculatePoints } from './scoring'
+import type { Profile, WeeklyScoreRow } from '@/lib/supabase/database.types'
 
 export interface StandingsEntry {
   profileId: string
@@ -13,52 +11,24 @@ export interface StandingsEntry {
 /**
  * Season standings for every player, sorted by total points descending.
  * Shared by the leaderboard page (display) and the predictions page
- * (rank-relative highlighting), so both stay in agreement.
+ * (rank-relative highlighting), so both stay in agreement. Only finished
+ * matches carry points, so a round in progress shows a running total.
  */
 export function computeStandings(
   profiles: Profile[],
-  fixtures: FixtureRow[],
-  predictions: PredictionRow[],
+  weeklyScores: WeeklyScoreRow[],
   gameweekRound: number | null
 ): StandingsEntry[] {
-  const fixturesById = new Map(fixtures.map((f) => [f.id, f]))
-
   return profiles
     .map((profile) => {
-      const userPredictions = predictions.filter((p) => p.user_id === profile.id)
-
-      let total = 0
-      let gameweekTotal = 0
-
-      for (const prediction of userPredictions) {
-        const fixture = fixturesById.get(prediction.fixture_id)
-        // A live match reports real (non-null) scores, so points must only
-        // be counted once the fixture has actually finished.
-        if (!fixture || !FINISHED_STATUSES.includes(fixture.status)) continue
-
-        const points = calculatePoints(
-          {
-            predictedHomeScore: prediction.predicted_home_score,
-            predictedAwayScore: prediction.predicted_away_score,
-          },
-          { homeScore: fixture.home_score, awayScore: fixture.away_score }
-        )
-
-        total += points
-        // gameweekTotal is a running total for the round on show: only
-        // finished fixtures score, so it grows as that round's matches
-        // complete.
-        if (gameweekRound !== null && fixture.round === gameweekRound) {
-          gameweekTotal += points
-        }
-      }
+      const rows = weeklyScores.filter((w) => w.user_id === profile.id)
 
       return {
         profileId: profile.id,
         displayName: profile.display_name,
         initials: profile.initials,
-        total,
-        gameweekTotal,
+        total: rows.reduce((sum, w) => sum + w.points, 0),
+        gameweekTotal: rows.find((w) => w.round === gameweekRound)?.points ?? 0,
       }
     })
     .sort((a, b) => b.total - a.total)

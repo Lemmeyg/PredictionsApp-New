@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getSubmittedRounds } from '@/lib/predictions/weekly-watcher'
 import { sortByKickoff } from '@/lib/predictions/fixture-order'
 import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
+import { fetchWeeklyScores } from '@/lib/supabase/weekly-scores'
 import { BackToHomeButton } from '@/components/back-to-home-button'
 import { WeekSelect } from '@/components/weekly-watcher/week-select'
 import { WatcherFixtureList } from '@/components/weekly-watcher/watcher-fixture-list'
@@ -21,18 +22,17 @@ export default async function WeeklyWatcherPage({
     redirect('/login')
   }
 
-  const [{ data: fixturesData }, { data: profilesData }, { data: predictionsData }] =
+  const [{ data: fixturesData }, { data: profilesData }, weeklyScores] =
     await Promise.all([
       supabase.from('fixtures').select('*').order('round', { ascending: true }),
       supabase.from('profiles').select('*'),
-      supabase.from('predictions').select('*'),
+      fetchWeeklyScores(supabase),
     ])
 
   const fixtures = (fixturesData ?? []) as FixtureRow[]
   const profiles = (profilesData ?? []) as Profile[]
-  const predictions = (predictionsData ?? []) as PredictionRow[]
 
-  const submittedRounds = getSubmittedRounds(fixtures, predictions, user.id)
+  const submittedRounds = getSubmittedRounds(weeklyScores, user.id)
 
   const requestedRound = searchParams.round ? Number(searchParams.round) : null
   const selectedRound =
@@ -44,6 +44,16 @@ export default async function WeeklyWatcherPage({
     selectedRound === null
       ? []
       : sortByKickoff(fixtures.filter((f) => f.round === selectedRound))
+
+  // Only the selected round's picks: loading every prediction would hit the row limit.
+  let predictions: PredictionRow[] = []
+  if (roundFixtures.length > 0) {
+    const { data } = await supabase
+      .from('predictions')
+      .select('*')
+      .in('fixture_id', roundFixtures.map((f) => f.id))
+    predictions = (data ?? []) as PredictionRow[]
+  }
 
   return (
     <div className="container mx-auto p-4">

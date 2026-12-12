@@ -32,6 +32,14 @@ export interface PredictionRow {
   points_awarded: number | null
 }
 
+// One row of the weekly_scores view (supabase/migrations/0005_weekly_scores_view.sql).
+export interface WeeklyScoreRow {
+  user_id: string
+  round: number
+  points: number
+  predictions: number
+}
+
 export interface HofSeasonWinner {
   id: string
   competition_name: string

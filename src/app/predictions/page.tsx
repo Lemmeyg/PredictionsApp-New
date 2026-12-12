@@ -7,6 +7,7 @@ import { getRecentForm } from '@/lib/predictions/form'
 import { computeStandings } from '@/lib/predictions/standings'
 import { getOtherPlayersPicks } from '@/lib/predictions/picks'
 import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
+import { fetchWeeklyScores } from '@/lib/supabase/weekly-scores'
 import { PredictionForm } from '@/components/predictions/prediction-form'
 import { BackToHomeButton } from '@/components/back-to-home-button'
 
@@ -20,16 +21,15 @@ export default async function PredictionsPage() {
     redirect('/login')
   }
 
-  const [{ data: allFixturesData }, { data: profilesData }, { data: allPredictionsData }] =
+  const [{ data: allFixturesData }, { data: profilesData }, weeklyScores] =
     await Promise.all([
       supabase.from('fixtures').select('*').order('round', { ascending: true }),
       supabase.from('profiles').select('*'),
-      supabase.from('predictions').select('*'),
+      fetchWeeklyScores(supabase),
     ])
 
   const fixtures = (allFixturesData ?? []) as FixtureRow[]
   const profiles = (profilesData ?? []) as Profile[]
-  const allPredictions = (allPredictionsData ?? []) as PredictionRow[]
 
   const currentRound = getCurrentRound(fixtures)
 
@@ -43,8 +43,12 @@ export default async function PredictionsPage() {
   }
 
   const roundFixtures = sortByKickoff(fixtures.filter((f) => f.round === currentRound))
-  const roundFixtureIds = new Set(roundFixtures.map((f) => f.id))
-  const roundPredictions = allPredictions.filter((p) => roundFixtureIds.has(p.fixture_id))
+  // Only this round's picks: loading every prediction would hit the row limit.
+  const { data: roundPredictionsData } = await supabase
+    .from('predictions')
+    .select('*')
+    .in('fixture_id', roundFixtures.map((f) => f.id))
+  const roundPredictions = (roundPredictionsData ?? []) as PredictionRow[]
   const alreadySubmitted = roundPredictions.some((p) => p.user_id === user.id)
 
   const profile = profiles.find((p) => p.id === user.id) ?? null
@@ -53,7 +57,7 @@ export default async function PredictionsPage() {
   // against the season standings, then applied wherever that player's
   // initials show up below.
   const latestCompletedRound = getLatestCompletedRound(fixtures)
-  const standings = computeStandings(profiles, fixtures, allPredictions, latestCompletedRound)
+  const standings = computeStandings(profiles, weeklyScores, latestCompletedRound)
   const viewerIndex = standings.findIndex((s) => s.profileId === user.id)
   const aboveProfileId = viewerIndex > 0 ? standings[viewerIndex - 1].profileId : null
   const belowProfileId =
