@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeRoundScores, getTopGameweekScores, getWeeksWon } from './round-scores'
-import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
+import type { Profile } from '@/lib/supabase/database.types'
 
 function profile(overrides: Partial<Profile>): Profile {
   return {
@@ -13,73 +13,30 @@ function profile(overrides: Partial<Profile>): Profile {
   }
 }
 
-function fixture(overrides: Partial<FixtureRow>): FixtureRow {
-  return {
-    id: 1,
-    round: 1,
-    home_team: 'Arsenal',
-    away_team: 'Chelsea',
-    kickoff_time: '2026-08-01T00:00:00Z',
-    status: 'FT',
-    home_score: 2,
-    away_score: 0,
-    result_source: 'api',
-    updated_at: '2026-08-01T00:00:00Z',
-    ...overrides,
-  }
-}
-
-function prediction(overrides: Partial<PredictionRow>): PredictionRow {
-  return {
-    id: 'pred1',
-    user_id: 'p1',
-    fixture_id: 1,
-    predicted_home_score: 2,
-    predicted_away_score: 0,
-    submitted_at: '2026-08-01T00:00:00Z',
-    actual_score: null,
-    points_awarded: null,
-    ...overrides,
-  }
-}
+const row = (user_id: string, round: number, points: number) => ({
+  user_id,
+  round,
+  points,
+  predictions: 10,
+})
 
 describe('computeRoundScores', () => {
-  it('sums a player\'s points within each round', () => {
-    const profiles = [profile({ id: 'p1' })]
-    const fixtures = [
-      fixture({ id: 1, round: 1, home_score: 2, away_score: 0 }),
-      fixture({ id: 2, round: 1, home_team: 'Fulham', away_team: 'Leeds', home_score: 1, away_score: 1 }),
-    ]
-    const predictions = [
-      prediction({ id: 'pr1', user_id: 'p1', fixture_id: 1, predicted_home_score: 2, predicted_away_score: 0 }), // exact -> 8
-      prediction({ id: 'pr2', user_id: 'p1', fixture_id: 2, predicted_home_score: 1, predicted_away_score: 1 }), // exact -> 8
-    ]
-
-    const scores = computeRoundScores(profiles, fixtures, predictions, [1])
+  it("gives each player's total for each requested round", () => {
+    const scores = computeRoundScores([profile({ id: 'p1' })], [row('p1', 1, 16), row('p1', 2, 5)], [1, 2])
     expect(scores).toEqual([
       { round: 1, profileId: 'p1', displayName: 'Player', initials: 'PL', points: 16 },
+      { round: 2, profileId: 'p1', displayName: 'Player', initials: 'PL', points: 5 },
     ])
   })
 
-  it('produces a zero-point row for a round the player has no finished predictions in', () => {
-    const profiles = [profile({ id: 'p1' })]
-    const scores = computeRoundScores(profiles, [], [], [1, 2])
-    expect(scores).toEqual([
-      { round: 1, profileId: 'p1', displayName: 'Player', initials: 'PL', points: 0 },
-      { round: 2, profileId: 'p1', displayName: 'Player', initials: 'PL', points: 0 },
-    ])
+  it('gives 0 for a round the player missed', () => {
+    const scores = computeRoundScores([profile({ id: 'p1' })], [row('p1', 2, 5)], [1, 2])
+    expect(scores.map((s) => s.points)).toEqual([0, 5])
   })
 
-  it('ignores rounds not in the requested roundNumbers list', () => {
-    const profiles = [profile({ id: 'p1' })]
-    const fixtures = [fixture({ id: 1, round: 5, home_score: 2, away_score: 0 })]
-    const predictions = [
-      prediction({ id: 'pr1', user_id: 'p1', fixture_id: 1, predicted_home_score: 2, predicted_away_score: 0 }),
-    ]
-    const scores = computeRoundScores(profiles, fixtures, predictions, [1])
-    expect(scores).toEqual([
-      { round: 1, profileId: 'p1', displayName: 'Player', initials: 'PL', points: 0 },
-    ])
+  it("ignores rounds not asked for and other players' rows", () => {
+    const scores = computeRoundScores([profile({ id: 'p1' })], [row('p1', 5, 8), row('p2', 1, 8)], [1])
+    expect(scores.map((s) => s.points)).toEqual([0])
   })
 })
 

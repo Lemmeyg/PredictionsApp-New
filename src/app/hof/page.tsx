@@ -3,9 +3,9 @@ import type {
   FixtureRow,
   HofSeasonWinner,
   HofWeeklyHighScore,
-  PredictionRow,
   Profile,
 } from '@/lib/supabase/database.types'
+import { fetchWeeklyScores } from '@/lib/supabase/weekly-scores'
 import { getLatestCompletedRound } from '@/lib/predictions/gameweek'
 import { computeRoundScores } from '@/lib/predictions/round-scores'
 import { CURRENT_SEASON_LABEL } from '@/lib/config/season'
@@ -22,27 +22,26 @@ export default async function HofPage() {
   const [
     { data: profilesData },
     { data: fixturesData },
-    { data: predictionsData },
+    weeklyScores,
     { data: winnersData },
     { data: weeklyScoresData },
   ] = await Promise.all([
     supabase.from('profiles').select('*'),
     supabase.from('fixtures').select('*'),
-    supabase.from('predictions').select('*'),
+    fetchWeeklyScores(supabase),
     supabase.from('hof_season_winners').select('*'),
     supabase.from('hof_weekly_high_scores').select('*'),
   ])
 
   const profiles = (profilesData ?? []) as Profile[]
   const fixtures = (fixturesData ?? []) as FixtureRow[]
-  const predictions = (predictionsData ?? []) as PredictionRow[]
   const winners = (winnersData ?? []) as HofSeasonWinner[]
   const historicalWeeklyScores = (weeklyScoresData ?? []) as HofWeeklyHighScore[]
 
   const latestRound = getLatestCompletedRound(fixtures)
   const roundNumbers =
     latestRound === null ? [] : Array.from({ length: latestRound }, (_, i) => i + 1)
-  const roundScores = computeRoundScores(profiles, fixtures, predictions, roundNumbers)
+  const roundScores = computeRoundScores(profiles, weeklyScores, roundNumbers)
   const liveWeeklyScores = toWeeklyScoreEntries(roundScores, CURRENT_SEASON_LABEL)
 
   const historicalEntries = historicalWeeklyScores.map((row) => ({

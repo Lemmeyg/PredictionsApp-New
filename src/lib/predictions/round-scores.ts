@@ -1,6 +1,4 @@
-import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
-import { FINISHED_STATUSES } from './gameweek'
-import { calculatePoints } from './scoring'
+import type { Profile, WeeklyScoreRow } from '@/lib/supabase/database.types'
 
 export interface RoundScore {
   round: number
@@ -17,41 +15,20 @@ export interface RoundScore {
  */
 export function computeRoundScores(
   profiles: Profile[],
-  fixtures: FixtureRow[],
-  predictions: PredictionRow[],
+  weeklyScores: WeeklyScoreRow[],
   roundNumbers: number[]
 ): RoundScore[] {
-  const fixturesById = new Map(fixtures.map((f) => [f.id, f]))
-  const roundSet = new Set(roundNumbers)
+  const points = new Map(weeklyScores.map((w) => [`${w.user_id}:${w.round}`, w.points]))
 
-  return profiles.flatMap((profile) => {
-    const pointsByRound = new Map<number, number>()
-    const userPredictions = predictions.filter((p) => p.user_id === profile.id)
-
-    for (const prediction of userPredictions) {
-      const fixture = fixturesById.get(prediction.fixture_id)
-      if (!fixture || !FINISHED_STATUSES.includes(fixture.status)) continue
-      if (!roundSet.has(fixture.round)) continue
-
-      const points = calculatePoints(
-        {
-          predictedHomeScore: prediction.predicted_home_score,
-          predictedAwayScore: prediction.predicted_away_score,
-        },
-        { homeScore: fixture.home_score, awayScore: fixture.away_score }
-      )
-
-      pointsByRound.set(fixture.round, (pointsByRound.get(fixture.round) ?? 0) + points)
-    }
-
-    return roundNumbers.map((round) => ({
+  return profiles.flatMap((profile) =>
+    roundNumbers.map((round) => ({
       round,
       profileId: profile.id,
       displayName: profile.display_name,
       initials: profile.initials,
-      points: pointsByRound.get(round) ?? 0,
+      points: points.get(`${profile.id}:${round}`) ?? 0,
     }))
-  })
+  )
 }
 
 /** The highest individual round scores across all players, best first. */
