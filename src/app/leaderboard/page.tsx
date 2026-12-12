@@ -6,12 +6,14 @@ import {
   getTopGameweekScores,
   getWeeksWon,
 } from '@/lib/predictions/round-scores'
+import { computeRoundPositions } from '@/lib/predictions/positions'
 import type { FixtureRow, PredictionRow, Profile } from '@/lib/supabase/database.types'
 import { LeaderboardTable, type LeaderboardEntry } from '@/components/leaderboard/leaderboard-table'
 import {
   CumulativeScoreChart,
   type PlayerSeries,
 } from '@/components/leaderboard/cumulative-score-chart'
+import { LeaguePositionChart } from '@/components/leaderboard/league-position-chart'
 import { TopGameweekScoresTable, WeeksWonTable } from '@/components/leaderboard/stats-tables'
 import { BackToHomeButton } from '@/components/back-to-home-button'
 
@@ -92,6 +94,18 @@ export default async function LeaderboardPage() {
       }
     })
 
+  // Sorted by name so level players are always nudged in the same order.
+  const positions = computeRoundPositions(
+    [...roundScores].sort((a, b) => a.displayName.localeCompare(b.displayName))
+  )
+  // Same player order as Season Progress, so each keeps their colour.
+  const positionSeries = playerSeries.map(({ playerId, displayName, initials }) => ({
+    playerId,
+    displayName,
+    initials,
+    points: positions.get(playerId) ?? [],
+  }))
+
   const topScores = getTopGameweekScores(roundScores, TOP_SCORES_LIMIT)
   const weeksWon = getWeeksWon(roundScores)
 
@@ -104,6 +118,10 @@ export default async function LeaderboardPage() {
         <div>
           <h2 className="text-lg font-semibold text-foreground mb-4">Season Progress</h2>
           <CumulativeScoreChart series={playerSeries} roundNumbers={roundNumbers} />
+          <h2 className="text-lg font-semibold text-foreground mt-8 mb-4">
+            League Position by Week
+          </h2>
+          <LeaguePositionChart series={positionSeries} roundNumbers={roundNumbers} />
         </div>
       </div>
       <div className="mt-8">
